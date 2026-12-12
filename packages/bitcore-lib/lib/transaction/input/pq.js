@@ -94,7 +94,7 @@ class PQInput extends Input {
     const policySize = this.pqPolicy ? this.pqPolicy.toBuffer().length : 163;
     const policyPushSize = policySize + (policySize < 76 ? 1 : 2);
     const proofSize = multisig ? policyPushSize + (Spend.PROOF_SIZE + 1) * threshold : Spend.PROOF_SIZE;
-    return 40 + 3 + proofSize;
+    return this._serializedSize(proofSize);
   }
 }
 

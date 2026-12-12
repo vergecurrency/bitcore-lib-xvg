@@ -7,6 +7,7 @@ var bufferUtil = require('../util/buffer');
 var JSUtil = require('../util/js');
 var BufferWriter = require('../encoding/bufferwriter');
 var Script = require('../script');
+var Opcode = require('../opcode');
 var $ = require('../util/preconditions');
 var errors = require('../errors');
 
@@ -163,6 +164,24 @@ Output.prototype.toBufferWriter = function(writer) {
   writer.writeVarintNum(script.length);
   writer.write(script);
   return writer;
+};
+
+Output.prototype.calculateSize = function() {
+  var length = this._scriptBuffer.length;
+  return 8 + BufferWriter.varintBufNum(length).length + length;
+};
+
+Output.prototype.getDustThreshold = function(feePerKb) {
+  if (this._scriptBuffer[0] === Opcode.OP_RETURN || this._scriptBuffer.length > 10000) {
+    return 0;
+  }
+  var inputSize = 148;
+  if (this.script?.isPQKeyOut()) {
+    inputSize = 3800;
+  } else if (this.script?.isPQMultisigOut()) {
+    inputSize = 20000 + 48;
+  }
+  return Math.floor((this.calculateSize() + inputSize) * feePerKb / 1000);
 };
 
 module.exports = Output;

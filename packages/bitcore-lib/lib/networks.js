@@ -4,7 +4,7 @@ var _ = require('lodash');
 var BufferUtil = require('./util/buffer');
 var JSUtil = require('./util/js');
 var networks = [];
-var networkMaps = {};
+var networkMaps = Object.create(null);
 
 /**
  * A network is merely a map containing values that correspond to version
@@ -44,11 +44,8 @@ function get(arg, keys) {
     }
     return undefined;
   }
-  if(networkMaps[arg] && networkMaps[arg].length >= 1) {
-    return networkMaps[arg][0];
-  } else {
-    return networkMaps[arg];
-  }
+  var matches = networkMaps[arg];
+  return matches && matches[0];
 }
 
 /**
@@ -101,10 +98,12 @@ function addNetwork(data) {
   }
   _.each(network, function(value) {
     if (!_.isUndefined(value) && !_.isObject(value)) {
-      if(!networkMaps[value]) {
+      if (!networkMaps[value]) {
         networkMaps[value] = [];
       }
-      networkMaps[value].push(network);
+      if (!networkMaps[value].includes(network)) {
+        networkMaps[value].push(network);
+      }
     }
   });
 
@@ -118,18 +117,25 @@ function addNetwork(data) {
  * @function
  * @member Networks#remove
  * Will remove a custom network
- * @param {Network} network
+ * @param {Network|string} network
  */
 function removeNetwork(network) {
-  for (var i = 0; i < networks.length; i++) {
-    if (networks[i] === network) {
-      networks.splice(i, 1);
-    }
+  if (typeof network === 'string') {
+    network = get(network);
   }
+  var index = networks.indexOf(network);
+  if (index < 0) {
+    return;
+  }
+  networks.splice(index, 1);
   for (var key in networkMaps) {
-    const index = networkMaps[key].indexOf(network);
-    if (index >= 0) {
-      delete networkMaps[key][index];
+    var matches = networkMaps[key];
+    var matchIndex = matches.indexOf(network);
+    if (matchIndex !== -1) {
+      matches.splice(matchIndex, 1);
+      if (matches.length === 0) {
+        delete networkMaps[key];
+      }
     }
   }
 }
@@ -164,9 +170,9 @@ var livenet = get('livenet');
 addNetwork({
   name: 'testnet',
   alias: 'test',
-  pubkeyhash: 0x6f,
-  privatekey: 0xef,
-  scripthash: 0xc4,
+  pubkeyhash: 0x73,
+  privatekey: 0xf3,
+  scripthash: 0xc6,
   xpubkey: 0x043587cf,
   xprivkey: 0x04358394,
   networkMagic: 0x0b110907,

@@ -212,8 +212,12 @@ Input.prototype.isNull = function() {
     this.outputIndex === 0xffffffff;
 };
 
+Input.prototype._serializedSize = function(scriptLength = this._scriptBuffer.length) {
+  return 40 + BufferWriter.varintBufNum(scriptLength).length + scriptLength;
+};
+
 Input.prototype._estimateSize = function() {
-  return this.toBufferWriter().toBuffer().length;
+  return this._serializedSize();
 };
 
 module.exports = Input;

@@ -38,6 +38,8 @@ Store the PQ key's 32-byte seed securely using `pqKey.toBuffer()` or its hex for
 
 Use `Address.isValid(address, network)` for validation and `Script.fromAddress(address).toHex()` to derive a funding script for either address family. PQ addresses support the same `Address.fromString`, `fromBuffer`, `fromObject`, and `fromScript` interfaces. PQ seed backups and PQ message signatures use ML-DSA-44. WIF, BIP32 xpubs, and recoverable legacy message signatures are secp256k1 formats.
 
+Verge testnet uses Base58 prefixes 115 for P2PKH, 198 for P2SH, and 243 for WIF. Legacy test keys and addresses generated with the previous SDK testnet configuration use the prefixes now associated with `Networks.regtest`.
+
 ## Spend UTXOs
 
 Pass the network and the chain's configured PoS activation height when signing. Use height `0` for an already PQ-enabled chain while it still uses the pre-PoS wire format. After PoS activates, pass its configured activation height. A node determines which format and address types it accepts at its current chain height.

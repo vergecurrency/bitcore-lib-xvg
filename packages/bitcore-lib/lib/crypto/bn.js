@@ -3,6 +3,7 @@
 var BN = require('bn.js');
 var $ = require('../util/preconditions');
 var _ = require('lodash');
+var BufferUtil = require('../util/buffer');
 
 var reversebuf = function(buf) {
   var buf2 = Buffer.alloc(buf.length);
@@ -27,12 +28,11 @@ BN.fromString = function(str, base) {
 };
 
 BN.fromBuffer = function(buf, opts) {
+  $.checkArgument(BufferUtil.isBuffer(buf), 'Buffer or Uint8Array required');
   if (typeof opts !== 'undefined' && opts.endian === 'little') {
     buf = reversebuf(buf);
   }
-  var hex = buf.toString('hex');
-  var bn = new BN(hex, 16);
-  return bn;
+  return new BN(Buffer.from(buf).toString('hex'), 16);
 };
 
 /**

@@ -28,12 +28,8 @@ function MultiSigScriptHashInput(input, pubkeys, threshold, signatures, nestedWi
   threshold = threshold || input.threshold;
   signatures = signatures || input.signatures;
   this.nestedWitness = nestedWitness ? true : false;
-  if (opts.noSorting) {
-    this.publicKeys = pubkeys;
-  } else  {
-    this.publicKeys = _.sortBy(pubkeys, function(publicKey) { return publicKey.toString('hex'); });
-  }
-  this.redeemScript = Script.buildMultisigOut(this.publicKeys, threshold, opts);
+  this.publicKeys = Script._normalizeMultisigKeys(pubkeys, opts.noSorting);
+  this.redeemScript = Script.buildMultisigOut(this.publicKeys, threshold, { noSorting: true });
   if (this.nestedWitness) {
     var nested = Script.buildWitnessMultisigOutFromScript(this.redeemScript);
     $.checkState(Script.buildScriptHashOut(nested).equals(this.output.script),
@@ -61,6 +57,7 @@ MultiSigScriptHashInput.prototype.toObject = function() {
   obj.threshold = this.threshold;
   obj.publicKeys = _.map(this.publicKeys, function(publicKey) { return publicKey.toString(); });
   obj.signatures = this._serializeSignatures();
+  if (this.nestedWitness) obj.nestedWitness = true;
   return obj;
 };
 
@@ -238,9 +235,11 @@ MultiSigScriptHashInput.SIGNATURE_SIZE = 74; // size (1) + DER (<=72) + sighash 
 MultiSigScriptHashInput.PUBKEY_SIZE = 34; // size (1) + DER (<=33)
 
 MultiSigScriptHashInput.prototype._estimateSize = function() {
-  return MultiSigScriptHashInput.OPCODES_SIZE +
-    this.threshold * MultiSigScriptHashInput.SIGNATURE_SIZE +
-    this.publicKeys.length * MultiSigScriptHashInput.PUBKEY_SIZE;
+  if (this.isFullySigned()) return this._serializedSize();
+  var signaturesSize = this.threshold * MultiSigScriptHashInput.SIGNATURE_SIZE;
+  var redeemScript = this.redeemScript.toBuffer();
+  var redeemPushSize = new Script().add(redeemScript).toBuffer().length;
+  return this._serializedSize(1 + signaturesSize + redeemPushSize);
 };
 
 module.exports = MultiSigScriptHashInput;

@@ -65,8 +65,9 @@ var CURRENT_VERSION = 1;
 var DEFAULT_NLOCKTIME = 0;
 var MAX_BLOCK_SIZE = 1000000;
 
-// Minimum amount for an output for it not to be considered a dust output
-Transaction.DUST_AMOUNT = 546;
+// Verge Core defaults to 0.01 XVG per kB for the dust relay fee.
+var DUST_RELAY_FEE_PER_KB = 10000;
+Transaction.DUST_AMOUNT = 1820; // Default P2PKH dust threshold.
 
 // Margin of error to allow fees in the vecinity of the expected value but doesn't allow a big difference
 Transaction.FEE_SECURITY_MARGIN = 150;
@@ -295,12 +296,7 @@ Transaction.prototype._hasDustOutputs = function(opts) {
   var index, output;
   for (index in this.outputs) {
     output = this.outputs[index];
-    var dust = Transaction.DUST_AMOUNT;
-    if (output.script.isPQKeyOut() || output.script.isPQMultisigOut()) {
-      var size = output.script.isPQKeyOut() ? 3800 : 20000 + 48;
-      dust = (output.script.toBuffer().length + 9 + size) * 10;
-    }
-    if (output.satoshis < dust && !output.script.isDataOut()) {
+    if (output.satoshis < output.getDustThreshold(DUST_RELAY_FEE_PER_KB)) {
       return new errors.Transaction.DustOutputs();
     }
   }
@@ -449,6 +445,12 @@ Transaction.prototype.toObject = Transaction.prototype.toJSON = function toObjec
   if (!_.isUndefined(this._fee)) {
     obj.fee = this._fee;
   }
+  if (!_.isUndefined(this._feePerKb)) {
+    obj.feePerKb = this._feePerKb;
+  }
+  if (!_.isUndefined(this._feePerByte)) {
+    obj.feePerByte = this._feePerByte;
+  }
   return obj;
 };
 
@@ -471,10 +473,17 @@ Transaction.prototype.fromObject = function fromObject(arg) {
     var txin;
     if (script.isPublicKeyHashOut()) {
       txin = new Input.PublicKeyHash(input);
-    } else if (script.isScriptHashOut() && input.publicKeys && input.threshold) {
-      txin = new Input.MultiSigScriptHash(
-        input, input.publicKeys, input.threshold, input.signatures
-      );
+    } else if ((script.isScriptHashOut() || script.isMultisigOut()) && input.publicKeys && input.threshold) {
+      var redeemScript = Script.buildMultisigOut(input.publicKeys, input.threshold, { noSorting: true });
+      var fundingScript = redeemScript;
+      if (script.isScriptHashOut()) {
+        fundingScript = Script.buildScriptHashOut(input.nestedWitness ?
+          Script.buildWitnessMultisigOutFromScript(redeemScript) : redeemScript);
+      }
+      var opts = { noSorting: fundingScript.equals(script) };
+      txin = script.isMultisigOut() ?
+        new MultiSigInput(input, input.publicKeys, input.threshold, input.signatures, opts) :
+        new MultiSigScriptHashInput(input, input.publicKeys, input.threshold, input.signatures, input.nestedWitness, opts);
     } else if (script.isPQKeyOut() || script.isPQMultisigOut()) {
       txin = new PQInput(input);
     } else if (script.isPublicKeyOut()) {
@@ -487,15 +496,17 @@ Transaction.prototype.fromObject = function fromObject(arg) {
   _.each(transaction.outputs, function(output) {
     self.addOutput(new Output(output));
   });
-  if (transaction.changeIndex) {
+  if (!_.isUndefined(transaction.changeIndex)) {
     this._changeIndex = transaction.changeIndex;
   }
   if (transaction.changeScript) {
     this._changeScript = new Script(transaction.changeScript);
   }
-  if (transaction.fee) {
+  if (!_.isUndefined(transaction.fee)) {
     this._fee = transaction.fee;
   }
+  this._feePerKb = transaction.feePerKb;
+  this._feePerByte = transaction.feePerByte;
   this.nLockTime = transaction.nLockTime;
   this.version = transaction.version;
   this.timestamp = transaction.timestamp;
@@ -700,16 +711,8 @@ Transaction.prototype._fromNonP2SH = function(utxo) {
 Transaction.prototype._fromMultisigUtxo = function(utxo, pubkeys, threshold, nestedWitness, opts) {
   $.checkArgument(threshold <= pubkeys.length,
     'Number of required signatures must be greater than the number of public keys');
-  var clazz;
   utxo = new UnspentOutput(utxo);
-  if (utxo.script.isMultisigOut()) {
-    clazz = MultiSigInput;
-  } else if (utxo.script.isScriptHashOut()) {
-    clazz = MultiSigScriptHashInput;
-  } else {
-    throw new Error("@TODO");
-  }
-  this.addInput(new clazz({
+  var input = {
     output: new Output({
       script: utxo.script,
       satoshis: utxo.satoshis
@@ -717,7 +720,14 @@ Transaction.prototype._fromMultisigUtxo = function(utxo, pubkeys, threshold, nes
     prevTxId: utxo.txId,
     outputIndex: utxo.outputIndex,
     script: Script.empty()
-  }, pubkeys, threshold, false, nestedWitness, opts));
+  };
+  if (utxo.script.isMultisigOut()) {
+    this.addInput(new MultiSigInput(input, pubkeys, threshold, false, opts));
+  } else if (utxo.script.isScriptHashOut()) {
+    this.addInput(new MultiSigScriptHashInput(input, pubkeys, threshold, false, nestedWitness, opts));
+  } else {
+    throw new errors.Transaction.Input.UnsupportedScript(utxo.script.toString());
+  }
 };
 
 /**
@@ -806,7 +816,7 @@ Transaction.prototype.feePerKb = function(amount) {
  * Manually set the fee per Byte for this transaction. Beware that this resets all the signatures
  * for inputs (in further versions, SIGHASH_SINGLE or SIGHASH_NONE signatures will not
  * be reset).
- * fee per Byte will be ignored if fee per KB is set
+ * The per-byte rate takes precedence when both rates are set.
  *
  * @param {number} amount satoshis per Byte to be sent
  * @return {Transaction} this, for chaining
@@ -979,36 +989,19 @@ Transaction.prototype._updateChangeOutput = function() {
   if (!_.isUndefined(this._changeIndex)) {
     this._removeOutput(this._changeIndex);
   }
-  var available = this._getUnspentValue();
-  var fee = this.getFee();
-  var changeAmount = available - fee;
-  if (changeAmount > 0) {
+  var change = new Output({ script: this._changeScript, satoshis: 0 });
+  var fee = _.isUndefined(this._fee) ? this._estimateFee(change) : this._fee;
+  var amount = this._getUnspentValue() - fee;
+  if (amount > 0 && amount >= change.getDustThreshold(DUST_RELAY_FEE_PER_KB)) {
+    change.satoshis = amount;
     this._changeIndex = this.outputs.length;
-    this._addOutput(new Output({
-      script: this._changeScript,
-      satoshis: changeAmount
-    }));
-  } else {
-    this._changeIndex = undefined;
+    this._addOutput(change);
   }
 };
+
 /**
- * Calculates the fee of the transaction.
- *
- * If there's a fixed fee set, return that.
- *
- * If there is no change output set, the fee is the
- * total value of the outputs minus inputs. Note that
- * a serialized transaction only specifies the value
- * of its outputs. (The value of inputs are recorded
- * in the previous transaction outputs being spent.)
- * This method therefore raises a "MissingPreviousOutput"
- * error when called on a serialized transaction.
- *
- * If there's no fee set and no change address,
- * estimate the fee based on size.
- *
- * @return {Number} fee of this transaction in satoshis
+ * Returns the fixed fee, if specified, or the current input total minus output total.
+ * Calculating the latter requires the values of the previous outputs being spent.
  */
 Transaction.prototype.getFee = function() {
   if (this.isCoinbase()) {
@@ -1017,31 +1010,12 @@ Transaction.prototype.getFee = function() {
   if (!_.isUndefined(this._fee)) {
     return this._fee;
   }
-  // if no change output is set, fees should equal all the unspent amount
-  if (!this._changeScript) {
-    return this._getUnspentValue();
-  }
-  return this._estimateFee();
+  return this._getUnspentValue();
 };
 
-/**
- * Estimates fee from serialized transaction size in bytes.
- */
-Transaction.prototype._estimateFee = function () {
-  var estimatedSize = this._estimateSize();
-  var available = this._getUnspentValue();
-  var feeRate = this._feePerByte || (this._feePerKb || Transaction.FEE_PER_KB) / 1000;
-  function getFee(size) {
-    return size * feeRate;
-  }
-  var fee = Math.ceil(getFee(estimatedSize));
-  var changeSize = this._changeScript && (this._changeScript.isPQKeyOut() || this._changeScript.isPQMultisigOut()) ?
-    this._changeScript.toBuffer().length + 9 : Transaction.CHANGE_OUTPUT_MAX_SIZE;
-  var feeWithChange = Math.ceil(getFee(estimatedSize) + getFee(changeSize));
-  if (!this._changeScript || available <= feeWithChange) {
-    return fee;
-  }
-  return feeWithChange;
+Transaction.prototype._estimateFee = function(changeOutput) {
+  var rate = this._feePerByte ?? (this._feePerKb ?? Transaction.FEE_PER_KB) / 1000;
+  return Math.ceil(this._estimateSize(changeOutput) * rate);
 };
 
 Transaction.prototype._getUnspentValue = function() {
@@ -1054,21 +1028,39 @@ Transaction.prototype._clearSignatures = function() {
   });
 };
 
-Transaction.prototype._estimateSize = function() {
-  var result = Transaction.MAXIMUM_EXTRA_SIZE + (this.version === Replay.VERSION ? 4 : 0);
-  _.each(this.inputs, function(input) {
+Transaction.prototype._estimateSize = function(changeOutput) {
+  var outputCount = this.outputs.length + (changeOutput ? 1 : 0);
+  var result = 12 + (this.version === Replay.VERSION ? 4 : 0); // version, timestamp, replay marker, lock time
+  result += BufferWriter.varintBufNum(this.inputs.length).length;
+  result += BufferWriter.varintBufNum(outputCount).length;
+  var hasWitnesses = this.hasWitnesses();
+  if (hasWitnesses) result += 2;
+  for (var input of this.inputs) {
     result += input._estimateSize();
-  });
-  _.each(this.outputs, function(output) {
-    result += output.script.toBuffer().length + 9;
-  });
-  return result;
+    if (hasWitnesses) {
+      var witnesses = input.getWitnesses();
+      result += BufferWriter.varintBufNum(witnesses.length).length;
+      for (var witness of witnesses) {
+        result += BufferWriter.varintBufNum(witness.length).length + witness.length;
+      }
+    }
+  }
+  for (var output of this.outputs) {
+    result += output.calculateSize();
+  }
+  return result + (changeOutput ? changeOutput.calculateSize() : 0);
 };
 
 Transaction.prototype._removeOutput = function(index) {
-  var output = this.outputs[index];
-  this.outputs = _.without(this.outputs, output);
+  index = Number(index);
+  if (!this.outputs[index]) return;
+  this.outputs.splice(index, 1);
   this._outputAmount = undefined;
+  if (index === this._changeIndex) {
+    this._changeIndex = undefined;
+  } else if (index < this._changeIndex) {
+    this._changeIndex--;
+  }
 };
 
 Transaction.prototype.removeOutput = function(index) {

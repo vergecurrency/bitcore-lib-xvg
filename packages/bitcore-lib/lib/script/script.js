@@ -783,20 +783,18 @@ Script.buildMultisigOut = function(publicKeys, threshold, opts) {
   opts = opts || {};
   var script = new Script();
   script.add(Opcode.smallInt(threshold));
-  publicKeys = _.map(publicKeys, PublicKey);
-  var sorted = publicKeys;
-  if (!opts.noSorting) {
-    sorted = _.sortBy(publicKeys, function(publicKey) {
-      return publicKey.toString('hex');
-    });
-  }
-  for (var i = 0; i < sorted.length; i++) {
-    var publicKey = sorted[i];
-    script.add(publicKey.toBuffer());
+  publicKeys = Script._normalizeMultisigKeys(publicKeys, opts.noSorting);
+  for (var i = 0; i < publicKeys.length; i++) {
+    script.add(publicKeys[i].toBuffer());
   }
   script.add(Opcode.smallInt(publicKeys.length));
   script.add(Opcode.OP_CHECKMULTISIG);
   return script;
+};
+
+Script._normalizeMultisigKeys = function(publicKeys, noSorting) {
+  var keys = publicKeys.map(function(key) { return new PublicKey(key); });
+  return noSorting ? keys : _.sortBy(keys, function(key) { return key.toString(); });
 };
 
 Script.buildWitnessMultisigOutFromScript = function(script) {

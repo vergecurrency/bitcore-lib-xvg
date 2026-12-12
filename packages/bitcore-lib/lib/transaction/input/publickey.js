@@ -80,10 +80,10 @@ PublicKeyInput.prototype.isFullySigned = function() {
   return this.script.isPublicKeyIn();
 };
 
-PublicKeyInput.SCRIPT_MAX_SIZE = 73; // sigsize (1 + 72)
+PublicKeyInput.SCRIPT_MAX_SIZE = 73; // signature push (1), DER (up to 71), and hash type (1)
 
 PublicKeyInput.prototype._estimateSize = function() {
-  return PublicKeyInput.SCRIPT_MAX_SIZE;
+  return this._serializedSize(this.isFullySigned() ? undefined : PublicKeyInput.SCRIPT_MAX_SIZE);
 };
 
 module.exports = PublicKeyInput;

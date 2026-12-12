@@ -86,10 +86,10 @@ PublicKeyHashInput.prototype.isFullySigned = function() {
   return this.script.isPublicKeyHashIn();
 };
 
-PublicKeyHashInput.SCRIPT_MAX_SIZE = 73 + 34; // sigsize (1 + 72) + pubkey (1 + 33)
+PublicKeyHashInput.SCRIPT_MAX_SIZE = 73 + 66; // signature push and a potentially uncompressed public key
 
 PublicKeyHashInput.prototype._estimateSize = function() {
-  return PublicKeyHashInput.SCRIPT_MAX_SIZE;
+  return this._serializedSize(this.isFullySigned() ? undefined : PublicKeyHashInput.SCRIPT_MAX_SIZE);
 };
 
 module.exports = PublicKeyHashInput;

@@ -21,5 +21,25 @@ for (const file of ['bitcore-lib.js', 'bitcore-lib.min.js']) {
       bitcore.Script.fromAddress(pqAddress).toAddress().toString() === pqAddress.toString() &&
       pqKey.toPublicKey().verify(message, signature);
   `, sandbox), true);
-  console.log(file + ' passed legacy and PQ browser tests');
+  assert.equal(vm.runInNewContext(`
+    (() => {
+      const { PQ, Networks, Script, Transaction } = bitcore;
+      const keys = Array.from({ length: 3 }, () => new PQ.PrivateKey());
+      const policy = new PQ.MultisigPolicy(keys.map(key => key.toPublicKey()), 2);
+      const height = 1500;
+      const network = Networks.regtest;
+      const address = policy.toAddress(network);
+      const script = Script.fromAddress(address);
+      const satoshis = 1000000;
+      const partial = Transaction.forSigning(network, height).from({
+        txId: '01'.repeat(32), outputIndex: 0, script: script.toHex(), satoshis, pqPolicy: policy
+      }).to(keys[0].toAddress(network), 500000).feePerByte(10).change(address).sign(keys[2]);
+      if (partial.isFullySigned()) return false;
+      const signed = new Transaction(JSON.parse(JSON.stringify(partial)))
+        .setSigningContext(network, height).sign(keys[0]);
+      return signed.isFullySigned() && signed.serialize() === signed.uncheckedSerialize() &&
+        new Script.Interpreter().verify(signed.inputs[0].script, script, signed, 0, 0, [], satoshis);
+    })()
+  `, sandbox), true);
+  console.log(file + ' passed legacy, PQ, and PQ multisig browser tests');
 }

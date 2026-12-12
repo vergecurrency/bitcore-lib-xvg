@@ -24,12 +24,8 @@ function MultiSigInput(input, pubkeys, threshold, signatures, opts) {
   pubkeys = pubkeys || input.publicKeys;
   threshold = threshold || input.threshold;
   signatures = signatures || input.signatures;
-  if (opts.noSorting) {
-    this.publicKeys = pubkeys
-  } else  {
-    this.publicKeys = _.sortBy(pubkeys, function(publicKey) { return publicKey.toString('hex'); });
-  }
-  $.checkState(Script.buildMultisigOut(this.publicKeys, threshold).equals(this.output.script),
+  this.publicKeys = Script._normalizeMultisigKeys(pubkeys, opts.noSorting);
+  $.checkState(Script.buildMultisigOut(this.publicKeys, threshold, { noSorting: true }).equals(this.output.script),
     'Provided public keys don\'t match to the provided output script');
   this.publicKeyIndex = {};
   _.each(this.publicKeys, function(publicKey, index) {
@@ -209,8 +205,9 @@ MultiSigInput.OPCODES_SIZE = 1; // 0
 MultiSigInput.SIGNATURE_SIZE = 73; // size (1) + DER (<=72)
 
 MultiSigInput.prototype._estimateSize = function() {
-  return MultiSigInput.OPCODES_SIZE +
-    this.threshold * MultiSigInput.SIGNATURE_SIZE;
+  if (this.isFullySigned()) return this._serializedSize();
+  return this._serializedSize(MultiSigInput.OPCODES_SIZE +
+    this.threshold * MultiSigInput.SIGNATURE_SIZE);
 };
 
 module.exports = MultiSigInput;

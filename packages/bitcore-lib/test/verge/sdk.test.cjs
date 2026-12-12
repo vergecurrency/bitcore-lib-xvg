@@ -215,7 +215,13 @@ test('uses one protected transaction for both legacy and PQ inputs and outputs',
 test('preserves partially signed 2-of-3 PQ transactions across JSON and supports incremental signing', () => {
   const policy = new PQ.MultisigPolicy(keys.slice(0, 3).map(key => key.toPublicKey()), 2);
   const prevout = { ...utxo(policy.toAddress(network)), pqPolicy: policy };
-  const partial = spend(prevout).sign(carol);
+  const partial = Transaction.forSigning(network, activation);
+  partial.timestamp = timestamp;
+  partial.from(prevout).to(carol.toAddress(network), 3000000)
+    .feePerByte(10).change(policy.toAddress(network)).sign(carol);
+  const fee = partial.getFee();
+  assert(partial.getChangeOutput());
+  assert(fee > 75000);
   assert.equal(partial.isFullySigned(), false);
   assert.equal(verify(partial, 0, new Script(prevout.script), amount), false);
   assert.throws(() => partial.serialize(), /signature/i);
@@ -223,6 +229,9 @@ test('preserves partially signed 2-of-3 PQ transactions across JSON and supports
   assert.equal(restored.uncheckedSerialize(), partial.uncheckedSerialize());
   restored.sign(alice);
   assert(restored.isFullySigned());
+  assert.equal(restored.getFee(), fee);
+  assert.equal(fee, restored.toBuffer().length * 10);
+  assert.equal(restored.serialize(), restored.uncheckedSerialize());
   assert(verify(restored, 0, new Script(prevout.script), amount));
   restored.sign(carol);
   assert(verify(restored, 0, new Script(prevout.script), amount));

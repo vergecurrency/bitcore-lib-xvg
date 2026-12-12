@@ -94,7 +94,7 @@ describe('PrivateKey', function() {
         it('should instantiate WIF private key ' + d[0] + ' with correct properties', function() {
           var network = Networks.livenet;
           if (d[2].isTestnet) {
-            network = Networks.testnet;
+            network = Networks.regtest;
           }
           var key = new PrivateKey(d[0]);
           key.compressed.should.equal(d[2].isCompressed);
@@ -281,10 +281,10 @@ describe('PrivateKey', function() {
       );
     });
 
-    it('should output known testnet address for console', function() {
+    it('should identify a known regtest key in console output', function() {
       var privkey = PrivateKey.fromWIF('cR4qogdN9UxLZJXCNFNwDRRZNeLRWuds9TTSuLNweFVjiaE4gPaq');
       privkey.inspect().should.equal(
-        '<PrivateKey: 67fd2209ce4a95f6f1d421ab3fbea47ada13df11b73b30c4d9a9f78cc80651ac, network: testnet>'
+        '<PrivateKey: 67fd2209ce4a95f6f1d421ab3fbea47ada13df11b73b30c4d9a9f78cc80651ac, network: regtest>'
       );
     });
 
@@ -437,7 +437,7 @@ describe('PrivateKey', function() {
 
     it('should convert this known PrivateKey to known PublicKey and preserve compressed=false', function() {
       var privwif = '92jJzK4tbURm1C7udQXxeCBvXHoHJstDXRxAMouPG1k1XUaXdsu';
-      var privkey = new PrivateKey(privwif, 'testnet');
+      var privkey = new PrivateKey(privwif, 'regtest');
       var pubkey = privkey.toPublicKey();
       pubkey.compressed.should.equal(false);
     });

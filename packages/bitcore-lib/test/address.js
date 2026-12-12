@@ -51,7 +51,7 @@ describe('Address', function() {
           }
           var network = 'livenet';
           if (d[2].isTestnet) {
-            network = 'testnet';
+            network = 'regtest';
           }
           return new Address(d[0], network, type);
         });
@@ -147,9 +147,9 @@ describe('Address', function() {
       }
     });
 
-    it('validates correctly the P2SH testnet test vector', function() {
+    it('validates the Bitcoin testnet P2SH vectors on regtest', function() {
       for (var i = 0; i < P2SHTestnet.length; i++) {
-        var error = Address.getValidationError(P2SHTestnet[i], 'testnet');
+        var error = Address.getValidationError(P2SHTestnet[i], 'regtest');
         should.not.exist(error);
       }
     });
@@ -206,9 +206,9 @@ describe('Address', function() {
       }
     });
 
-    it('testnet addresses are validated correctly', function() {
+    it('validates the Bitcoin testnet P2PKH vectors on regtest', function() {
       for (var i = 0; i < PKHTestnet.length; i++) {
-        var error = Address.getValidationError(PKHTestnet[i], 'testnet');
+        var error = Address.getValidationError(PKHTestnet[i], 'regtest');
         should.not.exist(error);
       }
     });
@@ -421,11 +421,11 @@ describe('Address', function() {
       sliceString.should.equal(pubkeyhash.toString('hex'));
     });
 
-    it('should derive from this known address string testnet', function() {
-      var a = new Address(PKHTestnet[0], 'testnet');
+    it('should derive from this known address string on regtest', function() {
+      var a = new Address(PKHTestnet[0], 'regtest');
       var b = new Address(a.toString());
       b.toString().should.equal(PKHTestnet[0]);
-      b.network.should.equal(Networks.testnet);
+      b.network.should.equal(Networks.regtest);
     });
 
     it('should derive from this known address string livenet scripthash', function() {
@@ -434,8 +434,8 @@ describe('Address', function() {
       b.toString().should.equal(P2SHLivenet[0]);
     });
 
-    it('should derive from this known address string testnet scripthash', function() {
-      var address = new Address(P2SHTestnet[0], 'testnet', 'scripthash');
+    it('should derive from this known regtest scripthash address', function() {
+      var address = new Address(P2SHTestnet[0], 'regtest', 'scripthash');
       address = new Address(address.toString());
       address.toString().should.equal(P2SHTestnet[0]);
     });
@@ -546,8 +546,8 @@ describe('Address', function() {
       address.toString().should.equal('3FtqPRirhPvrf7mVUSkygyZ5UuoAYrTW3y');
     });
 
-    it('works on testnet also', function() {
-      var address = Address.createMultisig(publics, 2, Networks.testnet);
+    it('works on regtest also', function() {
+      var address = Address.createMultisig(publics, 2, Networks.regtest);
       address.toString().should.equal('2N7T3TAetJrSCruQ39aNrJvYLhG1LJosujf');
     });
 
