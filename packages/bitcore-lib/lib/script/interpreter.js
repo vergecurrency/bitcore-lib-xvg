@@ -141,6 +141,12 @@ Interpreter.prototype.verify = function(scriptSig, scriptPubkey, tx, nin, flags,
     satoshis = 0;
   }
 
+  if (scriptPubkey.isPQKeyOut() || scriptPubkey.isPQMultisigOut()) {
+    var pqValid = require('../pq/spend').verifyInput(tx, nin, scriptPubkey, satoshis, scriptSig, witness);
+    this.errstr = pqValid ? '' : 'SCRIPT_ERR_CHECKSIGVERIFY';
+    return pqValid;
+  }
+
   this.set({
     script: scriptSig,
     tx: tx,
@@ -485,7 +491,7 @@ Interpreter.prototype.checkSignatureEncoding = function(buf) {
     }
   } else if ((this.flags & Interpreter.SCRIPT_VERIFY_STRICTENC) !== 0) {
     sig = Signature.fromTxFormat(buf);
-    if (!sig.hasDefinedHashtype()) {
+    if (!sig.hasDefinedHashtype(Boolean(this.tx?._signingContext?.activationHeight))) {
       this.errstr = 'SCRIPT_ERR_SIG_HASHTYPE';
       return false;
     }
@@ -854,8 +860,13 @@ Interpreter.prototype.step = function() {
 
 
 
-      case Opcode.OP_NOP1:
       case Opcode.OP_NOP4:
+        if (this.tx?._signingContext) {
+          this.errstr = 'SCRIPT_ERR_BAD_OPCODE';
+          return false;
+        }
+        // Fall through to the legacy NOP rules.
+      case Opcode.OP_NOP1:
       case Opcode.OP_NOP5:
       case Opcode.OP_NOP6:
       case Opcode.OP_NOP7:

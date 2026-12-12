@@ -12,6 +12,7 @@ var Hash = require('../crypto/hash');
 var ECDSA = require('../crypto/ecdsa');
 var $ = require('../util/preconditions');
 var _ = require('lodash');
+var Replay = require('./replay');
 
 var SIGHASH_SINGLE_BUG = '0000000000000000000000000000000000000000000000000000000000000001';
 var BITS_64_ON = 'ffffffffffffffff';
@@ -30,6 +31,7 @@ var sighash = function sighash(transaction, sighashType, inputNumber, subscript)
   var Transaction = require('./transaction');
   var Input = require('./input');
 
+  Replay.checkHashType(transaction, sighashType);
   var i;
   // Copy transaction
   var txcopy = Transaction.shallowCopy(transaction);
@@ -63,7 +65,8 @@ var sighash = function sighash(transaction, sighashType, inputNumber, subscript)
     // The SIGHASH_SINGLE bug.
     // https://bitcointalk.org/index.php?topic=260595.0
     if (inputNumber >= txcopy.outputs.length) {
-      return Buffer.from(SIGHASH_SINGLE_BUG, 'hex');
+      var one = Buffer.from(SIGHASH_SINGLE_BUG, 'hex').reverse();
+      return Replay.wrapHash(transaction, one).reverse();
     }
 
     txcopy.outputs.length = inputNumber + 1;
@@ -81,12 +84,10 @@ var sighash = function sighash(transaction, sighashType, inputNumber, subscript)
   }
 
   var buf = new BufferWriter()
-    .write(txcopy.toBuffer())
+    .write(txcopy.toBufferWriter(new BufferWriter(), true, true).toBuffer())
     .writeInt32LE(sighashType)
     .toBuffer();
-  var ret = Hash.sha256sha256(buf);
-  ret = new BufferReader(ret).readReverse();
-  return ret;
+  return Replay.wrapHash(transaction, Hash.sha256sha256(buf)).reverse();
 };
 
 /**
@@ -122,8 +123,13 @@ function sign(transaction, privateKey, sighashType, inputIndex, subscript) {
 function verify(transaction, signature, publicKey, inputIndex, subscript) {
   $.checkArgument(!_.isUndefined(transaction));
   $.checkArgument(!_.isUndefined(signature) && !_.isUndefined(signature.nhashtype));
-  var hashbuf = sighash(transaction, signature.nhashtype, inputIndex, subscript);
-  return ECDSA.verify(hashbuf, signature, publicKey, 'little');
+  try {
+    var hashbuf = sighash(transaction, signature.nhashtype, inputIndex, subscript);
+    return ECDSA.verify(hashbuf, signature, publicKey, 'little');
+  } catch (error) {
+    if (transaction.version === Replay.VERSION || (signature.nhashtype & Replay.FORKID)) return false;
+    throw error;
+  }
 }
 
 /**

@@ -5,7 +5,7 @@ var BN = require('../crypto/bn');
 var BufferUtil = require('../util/buffer');
 var BufferReader = require('../encoding/bufferreader');
 var BufferWriter = require('../encoding/bufferwriter');
-var scrypt = require('scryptsy');
+var scrypt = require('@noble/hashes/scrypt.js').scrypt;
 var JSUtil = require('../util/js');
 var $ = require('../util/preconditions');
 
@@ -236,7 +236,7 @@ BlockHeader.prototype.getDifficulty = function getDifficulty() {
  */
 BlockHeader.prototype._getHash = function hash() {
   var buf = this.toBuffer();
-  return scrypt(buf, buf, 1024, 1, 1, 32);
+  return Buffer.from(scrypt(buf, buf, { N: 1024, r: 1, p: 1, dkLen: 32 }));
 };
 
 var idProperty = {

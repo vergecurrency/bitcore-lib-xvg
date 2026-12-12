@@ -43,10 +43,8 @@ var URI = function(data, knownParams) {
 
   if (typeof(data) === 'string') {
     var params = URI.parse(data);
-    if (params.amount) {
-      params.amount = this._parseAmount(params.amount);
-    }
     this._fromObject(params);
+    if (params.amount) this.amount = this._parseAmount(params.amount, this.address);
   } else if (typeof(data) === 'object') {
     this._fromObject(data);
   } else {
@@ -163,12 +161,13 @@ URI.prototype._fromObject = function(obj) {
  * @throws {TypeError} Invalid amount
  * @returns {Object} Amount represented in satoshis
  */
-URI.prototype._parseAmount = function(amount) {
+URI.prototype._parseAmount = function(amount, address) {
   amount = Number(amount);
   if (isNaN(amount)) {
     throw new TypeError('Invalid amount');
   }
-  return Unit.fromBTC(amount).toSatoshis();
+  var unit = address.isPayToPQKey() || address.isPayToPQMultisig() ? Unit.XVG : Unit.BTC;
+  return new Unit(amount, unit).toSatoshis();
 };
 
 URI.prototype.toObject = URI.prototype.toJSON = function toObject() {
@@ -191,7 +190,8 @@ URI.prototype.toObject = URI.prototype.toJSON = function toObject() {
 URI.prototype.toString = function() {
   var query = {};
   if (this.amount) {
-    query.amount = Unit.fromSatoshis(this.amount).toBTC();
+    var unit = this.address.isPayToPQKey() || this.address.isPayToPQMultisig() ? Unit.XVG : Unit.BTC;
+    query.amount = Unit.fromSatoshis(this.amount).to(unit);
   }
   if (this.message) {
     query.message = this.message;

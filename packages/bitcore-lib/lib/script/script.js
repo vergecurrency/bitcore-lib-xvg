@@ -556,6 +556,8 @@ Script.types.SCRIPTHASH_IN = 'Spend from script hash';
 Script.types.MULTISIG_OUT = 'Pay to multisig';
 Script.types.MULTISIG_IN = 'Spend from multisig';
 Script.types.DATA_OUT = 'Data push';
+Script.types.PQKEY_OUT = 'Pay to PQ key';
+Script.types.PQMULTISIG_OUT = 'Pay to PQ multisig';
 
 Script.OP_RETURN_STANDARD_SIZE = 80;
 
@@ -574,7 +576,19 @@ Script.prototype.classify = function() {
   }
 };
 
+function isPQOut(script, opcode) {
+  var chunks = script.chunks;
+  return chunks.length === 3 && chunks[0].opcodenum === opcode &&
+    chunks[1].opcodenum === 32 && chunks[1].buf?.length === 32 &&
+    chunks[1].buf.some(byte => byte !== 0) && chunks[2].opcodenum === Opcode.OP_NOP4;
+}
+
+Script.prototype.isPQKeyOut = function() { return isPQOut(this, Opcode.OP_3); };
+Script.prototype.isPQMultisigOut = function() { return isPQOut(this, Opcode.OP_4); };
+
 Script.outputIdentifiers = {};
+Script.outputIdentifiers.PQKEY_OUT = Script.prototype.isPQKeyOut;
+Script.outputIdentifiers.PQMULTISIG_OUT = Script.prototype.isPQMultisigOut;
 Script.outputIdentifiers.PUBKEY_OUT = Script.prototype.isPublicKeyOut;
 Script.outputIdentifiers.PUBKEYHASH_OUT = Script.prototype.isPublicKeyHashOut;
 Script.outputIdentifiers.MULTISIG_OUT = Script.prototype.isMultisigOut;
@@ -988,6 +1002,14 @@ Script.fromAddress = function(address) {
   } else if (address.isPayToPublicKeyHash()) {
     return Script.buildPublicKeyHashOut(address);
   }
+  if (address.isPayToPQKey() || address.isPayToPQMultisig()) {
+    var script = new Script()
+      .add(address.isPayToPQKey() ? Opcode.OP_3 : Opcode.OP_4)
+      .add(address.hashBuffer)
+      .add(Opcode.OP_NOP4);
+    script._network = address.network;
+    return script;
+  }
   throw new errors.Script.UnrecognizedAddress(address);
 };
 
@@ -1016,6 +1038,11 @@ Script.prototype.getAddressInfo = function(opts) {
  */
 Script.prototype._getOutputAddressInfo = function() {
   var info = {};
+  if (this.isPQKeyOut() || this.isPQMultisigOut()) {
+    info.hashBuffer = this.chunks[1].buf;
+    info.type = this.isPQKeyOut() ? Address.PayToPQKey : Address.PayToPQMultisig;
+    return info;
+  }
   if (this.isScriptHashOut()) {
     info.hashBuffer = this.getData();
     info.type = Address.PayToScriptHash;

@@ -1,6 +1,8 @@
 'use strict';
 
-var crypto = require('crypto');
+var sha1 = require('@noble/hashes/legacy.js').sha1;
+var ripemd160 = require('@noble/hashes/legacy.js').ripemd160;
+var { sha256, sha512 } = require('@noble/hashes/sha2.js');
 var BufferUtil = require('../util/buffer');
 var $ = require('../util/preconditions');
 
@@ -8,14 +10,14 @@ var Hash = module.exports;
 
 Hash.sha1 = function(buf) {
   $.checkArgument(BufferUtil.isBuffer(buf));
-  return crypto.createHash('sha1').update(buf).digest();
+  return Buffer.from(sha1(buf));
 };
 
 Hash.sha1.blocksize = 512;
 
 Hash.sha256 = function(buf) {
   $.checkArgument(BufferUtil.isBuffer(buf));
-  return crypto.createHash('sha256').update(buf).digest();
+  return Buffer.from(sha256(buf));
 };
 
 Hash.sha256.blocksize = 512;
@@ -27,7 +29,7 @@ Hash.sha256sha256 = function(buf) {
 
 Hash.ripemd160 = function(buf) {
   $.checkArgument(BufferUtil.isBuffer(buf));
-  return crypto.createHash('ripemd160').update(buf).digest();
+  return Buffer.from(ripemd160(buf));
 };
 
 Hash.sha256ripemd160 = function(buf) {
@@ -37,7 +39,7 @@ Hash.sha256ripemd160 = function(buf) {
 
 Hash.sha512 = function(buf) {
   $.checkArgument(BufferUtil.isBuffer(buf));
-  return crypto.createHash('sha512').update(buf).digest();
+  return Buffer.from(sha512(buf));
 };
 
 Hash.sha512.blocksize = 1024;

@@ -26,6 +26,9 @@ var _ = require('lodash');
  * @param {Buffer} satoshisBuffer
  */
 var sighash = function sighash(transaction, sighashType, inputNumber, scriptCode, satoshisBuffer) {
+  if (transaction.version === require('./replay').VERSION) {
+    throw new Error('Witness signing is unavailable for protected Verge transactions');
+  }
   /* jshint maxstatements: 50 */
 
   var hashPrevouts;

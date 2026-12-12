@@ -286,12 +286,13 @@ Signature.prototype.hasLowS = function() {
  * @returns true if the nhashtype is exactly equal to one of the standard options or combinations thereof.
  * Translated from bitcoind's IsDefinedHashtypeSignature
  */
-Signature.prototype.hasDefinedHashtype = function() {
+Signature.prototype.hasDefinedHashtype = function(allowForkId) {
   if (!JSUtil.isNaturalNumber(this.nhashtype)) {
     return false;
   }
   // accept with or without Signature.SIGHASH_ANYONECANPAY by ignoring the bit
-  var temp = this.nhashtype & ~Signature.SIGHASH_ANYONECANPAY;
+  var mask = Signature.SIGHASH_ANYONECANPAY | (allowForkId ? Signature.SIGHASH_POS_FORKID : 0);
+  var temp = this.nhashtype & ~mask;
   if (temp < Signature.SIGHASH_ALL || temp > Signature.SIGHASH_SINGLE) {
     return false;
   }
@@ -308,6 +309,7 @@ Signature.prototype.toTxFormat = function() {
 Signature.SIGHASH_ALL = 0x01;
 Signature.SIGHASH_NONE = 0x02;
 Signature.SIGHASH_SINGLE = 0x03;
+Signature.SIGHASH_POS_FORKID = 0x40;
 Signature.SIGHASH_ANYONECANPAY = 0x80;
 
 module.exports = Signature;

@@ -6,6 +6,7 @@ var errors = require('./errors');
 var $ = require('./util/preconditions');
 
 var UNITS = {
+  'XVG'      : [1e6, 6],
   'BTC'      : [1e8, 8],
   'mBTC'     : [1e5, 5],
   'uBTC'     : [1e2, 2],
@@ -85,6 +86,10 @@ Unit.fromObject = function fromObject(data){
  * @param {Number} amount - The amount in BTC
  * @returns {Unit} A Unit instance
  */
+Unit.fromXVG = function(amount) {
+  return new Unit(amount, Unit.XVG);
+};
+
 Unit.fromBTC = function(amount) {
   return new Unit(amount, Unit.BTC);
 };
@@ -164,6 +169,10 @@ Unit.prototype.to = function(code) {
  *
  * @returns {Number} The value converted to BTC
  */
+Unit.prototype.toXVG = function() {
+  return this.to(Unit.XVG);
+};
+
 Unit.prototype.toBTC = function() {
   return this.to(Unit.BTC);
 };

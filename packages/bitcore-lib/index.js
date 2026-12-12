@@ -52,6 +52,9 @@ bitcore.Message = require('./lib/message');
 bitcore.Networks = require('./lib/networks');
 bitcore.Opcode = require('./lib/opcode');
 bitcore.PrivateKey = require('./lib/privatekey');
+bitcore.PQ = require('./lib/pq/keys');
+bitcore.PQ.HDPrivateKey = require('./lib/pq/hdprivatekey');
+bitcore.PQ.signatureHash = require('./lib/pq/spend').signatureHash;
 bitcore.PublicKey = require('./lib/publickey');
 bitcore.Script = require('./lib/script');
 bitcore.Transaction = require('./lib/transaction');
@@ -61,7 +64,14 @@ bitcore.Unit = require('./lib/unit');
 // dependencies, subject to change
 bitcore.deps = {};
 bitcore.deps.bnjs = require('bn.js');
-bitcore.deps.bs58 = require('bs58');
+bitcore.deps.bs58 = {
+  encode: bitcore.encoding.Base58.encode,
+  decode: bitcore.encoding.Base58.decode,
+  decodeUnsafe: function(value) {
+    var decoded = require('bs58').default.decodeUnsafe(value);
+    return decoded === undefined ? undefined : Buffer.from(decoded);
+  }
+};
 bitcore.deps.Buffer = Buffer;
 bitcore.deps.elliptic = require('elliptic');
 bitcore.deps._ = require('lodash');

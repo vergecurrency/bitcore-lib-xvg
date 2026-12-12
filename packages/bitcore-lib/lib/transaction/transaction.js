@@ -3,7 +3,7 @@
 var _ = require('lodash');
 var $ = require('../util/preconditions');
 var buffer = require('buffer');
-var compare = Buffer.compare || require('buffer-compare');
+var compare = Buffer.compare;
 
 var errors = require('../errors');
 var BufferUtil = require('../util/buffer');
@@ -26,6 +26,9 @@ var Output = require('./output');
 var Script = require('../script');
 var PrivateKey = require('../privatekey');
 var BN = require('../crypto/bn');
+var Replay = require('./replay');
+var PQKey = require('../pq/keys').PrivateKey;
+var PQInput = require('./input/pq');
 
 /**
  * Represents a transaction, a set of inputs and outputs to change ownership of tokens
@@ -84,6 +87,24 @@ Transaction.FEE_PER_KB = 100000;
 Transaction.CHANGE_OUTPUT_MAX_SIZE = 20 + 4 + 34 + 4;
 Transaction.MAXIMUM_EXTRA_SIZE = 4 + 9 + 9 + 4;
 
+Transaction.POS_REPLAY_PROTECTED_VERSION = Replay.VERSION;
+
+Transaction.forSigning = function(network, activationHeight) {
+  var tx = new Transaction();
+  tx.timestamp = Math.floor(Date.now() / 1000);
+  if (activationHeight > 0) tx.version = Replay.VERSION;
+  return tx.setSigningContext(network, activationHeight);
+};
+
+Transaction.prototype.setSigningContext = function(network, activationHeight) {
+  var context = Replay.context(network, activationHeight);
+  if ((this.version === Replay.VERSION) !== Boolean(context.activationHeight)) {
+    throw new Error('Transaction version does not match the signing context');
+  }
+  this._signingContext = context;
+  return this;
+};
+
 /* Constructors and Serialization */
 
 /**
@@ -95,6 +116,7 @@ Transaction.MAXIMUM_EXTRA_SIZE = 4 + 9 + 9 + 4;
  */
 Transaction.shallowCopy = function(transaction) {
   var copy = new Transaction(transaction.toBuffer());
+  copy._signingContext = transaction._signingContext;
   return copy;
 };
 
@@ -273,7 +295,12 @@ Transaction.prototype._hasDustOutputs = function(opts) {
   var index, output;
   for (index in this.outputs) {
     output = this.outputs[index];
-    if (output.satoshis < Transaction.DUST_AMOUNT && !output.script.isDataOut()) {
+    var dust = Transaction.DUST_AMOUNT;
+    if (output.script.isPQKeyOut() || output.script.isPQMultisigOut()) {
+      var size = output.script.isPQKeyOut() ? 3800 : 20000 + 48;
+      dust = (output.script.toBuffer().length + 9 + size) * 10;
+    }
+    if (output.satoshis < dust && !output.script.isDataOut()) {
       return new errors.Transaction.DustOutputs();
     }
   }
@@ -306,11 +333,15 @@ Transaction.prototype.hasWitnesses = function() {
   return false;
 };
 
-Transaction.prototype.toBufferWriter = function(writer, noWitness) {
+Transaction.prototype.toBufferWriter = function(writer, noWitness, forSignatureHash) {
   writer.writeInt32LE(this.version);
-  writer.writeInt32LE(this.timestamp);
+  writer.writeUInt32LE(this.timestamp);
+  if (this.version === Replay.VERSION && !forSignatureHash) writer.writeUInt32LE(Replay.MARKER);
 
   var hasWitnesses = this.hasWitnesses();
+  if (hasWitnesses && this.version === Replay.VERSION) {
+    throw new Error('Protected Verge transactions cannot contain witness data');
+  }
 
   if (hasWitnesses && !noWitness) {
     writer.write(new Buffer('0001', 'hex'));
@@ -350,7 +381,10 @@ Transaction.prototype.fromBuffer = function(buffer) {
 Transaction.prototype.fromBufferReader = function(reader) {
   $.checkArgument(!reader.finished(), 'No transaction data received');
   this.version = reader.readInt32LE();
-  this.timestamp = reader.readInt32LE();
+  this.timestamp = reader.readUInt32LE();
+  if (this.version === Replay.VERSION && reader.readUInt32LE() !== Replay.MARKER) {
+    throw new Error('Invalid PoS transaction replay marker');
+  }
   var sizeTxIns = reader.readVarintNum();
 
   // check for segwit
@@ -441,6 +475,8 @@ Transaction.prototype.fromObject = function fromObject(arg) {
       txin = new Input.MultiSigScriptHash(
         input, input.publicKeys, input.threshold, input.signatures
       );
+    } else if (script.isPQKeyOut() || script.isPQMultisigOut()) {
+      txin = new PQInput(input);
     } else if (script.isPublicKeyOut()) {
       txin = new Input.PublicKey(input);
     } else {
@@ -638,11 +674,14 @@ Transaction.prototype.from = function(utxo, pubkeys, threshold, nestedWitness, o
 
 Transaction.prototype._fromNonP2SH = function(utxo) {
   var clazz;
+  var pqPolicy = utxo.pqPolicy;
   utxo = new UnspentOutput(utxo);
   if (utxo.script.isPublicKeyHashOut()) {
     clazz = PublicKeyHashInput;
   } else if (utxo.script.isPublicKeyOut()) {
     clazz = PublicKeyInput;
+  } else if (utxo.script.isPQKeyOut() || utxo.script.isPQMultisigOut()) {
+    clazz = PQInput;
   } else {
     clazz = Input;
   }
@@ -653,7 +692,8 @@ Transaction.prototype._fromNonP2SH = function(utxo) {
     }),
     prevTxId: utxo.txId,
     outputIndex: utxo.outputIndex,
-    script: Script.empty()
+    script: Script.empty(),
+    pqPolicy: pqPolicy
   }));
 };
 
@@ -995,7 +1035,9 @@ Transaction.prototype._estimateFee = function () {
     return size * feeRate;
   }
   var fee = Math.ceil(getFee(estimatedSize));
-  var feeWithChange = Math.ceil(getFee(estimatedSize) + getFee(Transaction.CHANGE_OUTPUT_MAX_SIZE));
+  var changeSize = this._changeScript && (this._changeScript.isPQKeyOut() || this._changeScript.isPQMultisigOut()) ?
+    this._changeScript.toBuffer().length + 9 : Transaction.CHANGE_OUTPUT_MAX_SIZE;
+  var feeWithChange = Math.ceil(getFee(estimatedSize) + getFee(changeSize));
   if (!this._changeScript || available <= feeWithChange) {
     return fee;
   }
@@ -1013,7 +1055,7 @@ Transaction.prototype._clearSignatures = function() {
 };
 
 Transaction.prototype._estimateSize = function() {
-  var result = Transaction.MAXIMUM_EXTRA_SIZE;
+  var result = Transaction.MAXIMUM_EXTRA_SIZE + (this.version === Replay.VERSION ? 4 : 0);
   _.each(this.inputs, function(input) {
     result += input._estimateSize();
   });
@@ -1160,12 +1202,14 @@ Transaction.prototype.sign = function(privateKey, sigtype) {
 };
 
 Transaction.prototype.getSignatures = function(privKey, sigtype) {
-  privKey = new PrivateKey(privKey);
-  sigtype = sigtype || Signature.SIGHASH_ALL;
+  var isPQ = privKey instanceof PQKey;
+  if (!isPQ) privKey = new PrivateKey(privKey);
+  sigtype = Replay.hashType(this, sigtype);
   var transaction = this;
   var results = [];
-  var hashData = Hash.sha256ripemd160(privKey.publicKey.toBuffer());
+  var hashData = isPQ ? undefined : Hash.sha256ripemd160(privKey.publicKey.toBuffer());
   _.each(this.inputs, function forEachInput(input, index) {
+    if (isPQ && !(input instanceof PQInput)) return;
     _.each(input.getSignatures(transaction, privKey, index, sigtype, hashData), function(signature) {
       results.push(signature);
     });

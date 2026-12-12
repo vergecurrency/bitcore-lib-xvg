@@ -8,6 +8,7 @@ var Networks = require('./networks');
 var Hash = require('./crypto/hash');
 var JSUtil = require('./util/js');
 var PublicKey = require('./publickey');
+var PQAddress = require('./pq/address');
 
 /**
  * Instantiate an address from an address String or Buffer, a public key or script hash Buffer,
@@ -56,7 +57,12 @@ function Address(data, network, type) {
   }
 
   if (data instanceof Address) {
-    // Immutable instance
+    if (PQAddress.isType(data.type)) {
+      if (network !== undefined && Networks.get(network) !== data.network) {
+        throw new TypeError('Address has mismatched network type');
+      }
+      if (type && data.type !== type) throw new TypeError('Address has mismatched type');
+    }
     return data;
   }
 
@@ -66,11 +72,17 @@ function Address(data, network, type) {
     throw new TypeError('Second argument must be "livenet" or "testnet".');
   }
 
-  if (type && (type !== Address.PayToPublicKeyHash && type !== Address.PayToScriptHash)) {
+  if (type && (type !== Address.PayToPublicKeyHash && type !== Address.PayToScriptHash && !PQAddress.isType(type))) {
     throw new TypeError('Third argument must be "pubkeyhash" or "scripthash".');
   }
 
   var info = this._classifyArguments(data, network, type);
+
+  if (PQAddress.isType(info.type || type)) {
+    info.hashBuffer = PQAddress.validateId(info.hashBuffer);
+    if (type && info.type && info.type !== type) throw new TypeError('Address has mismatched type');
+    PQAddress.networkRules(info.network || network);
+  }
 
   // set defaults if not set
   info.network = info.network || Networks.get(network) || Networks.defaultNetwork;
@@ -94,6 +106,9 @@ function Address(data, network, type) {
  */
 Address.prototype._classifyArguments = function(data, network, type) {
   /* jshint maxcomplexity: 10 */
+  if (data instanceof Uint8Array && (data.length === 32 || data.length === 33)) {
+    return PQAddress.fromPayload(data, network, type);
+  }
   // transform and validate input data
   if ((data instanceof Buffer || data instanceof Uint8Array) && data.length === 20) {
     return Address._transformHash(data);
@@ -106,7 +121,7 @@ Address.prototype._classifyArguments = function(data, network, type) {
   } else if (typeof(data) === 'string') {
     return Address._transformString(data, network, type);
   } else if (_.isObject(data)) {
-    return Address._transformObject(data);
+    return Address._transformObject(data, network);
   } else {
     throw new TypeError('First argument is an unrecognized data format.');
   }
@@ -116,6 +131,8 @@ Address.prototype._classifyArguments = function(data, network, type) {
 Address.PayToPublicKeyHash = 'pubkeyhash';
 /** @static */
 Address.PayToScriptHash = 'scripthash';
+Address.PayToPQKey = PQAddress.KEY;
+Address.PayToPQMultisig = PQAddress.POLICY;
 
 /**
  * @param {Buffer} hash - An instance of a hash Buffer
@@ -142,9 +159,24 @@ Address._transformHash = function(hash) {
  * @param {Network=} data.network - the name of the network associated
  * @return {Address}
  */
-Address._transformObject = function(data) {
+Address._transformObject = function(data, network) {
   $.checkArgument(data.hash || data.hashBuffer, 'Must provide a `hash` or `hashBuffer` property');
   $.checkArgument(data.type, 'Must provide a `type` property');
+  if (PQAddress.isType(data.type)) {
+    if (data.hash && (typeof data.hash !== 'string' || !/^[0-9a-f]{64}$/i.test(data.hash))) {
+      throw new TypeError('Invalid PQ address identifier');
+    }
+    const selectedNetwork = data.network ?? network;
+    PQAddress.networkRules(selectedNetwork);
+    if (network !== undefined && Networks.get(network) !== Networks.get(selectedNetwork)) {
+      throw new TypeError('Address has mismatched network type');
+    }
+    return {
+      hashBuffer: data.hash ? Buffer.from(data.hash, 'hex') : data.hashBuffer,
+      network: Networks.get(selectedNetwork) || Networks.defaultNetwork,
+      type: data.type
+    };
+  }
   return {
     hashBuffer: data.hash ? Buffer.from(data.hash, 'hex') : data.hashBuffer,
     network: Networks.get(data.network) || Networks.defaultNetwork,
@@ -285,6 +317,8 @@ Address._transformString = function(data, network, type) {
     throw new TypeError('data parameter supplied is not a string.');
   }
   data = data.trim();
+  var pqNetwork = PQAddress.detect(data);
+  if (pqNetwork) return PQAddress.decode(data, pqNetwork, network, type);
   var addressBuffer = Base58Check.decode(data);
   var info = Address._transformBuffer(addressBuffer, network, type);
   return info;
@@ -358,8 +392,7 @@ Address.payingTo = function(script, network) {
  */
 Address.fromScript = function(script, network) {
   $.checkArgument(script instanceof Script, 'script must be a Script instance');
-  var info = Address._transformScript(script, network);
-  return new Address(info.hashBuffer, network, info.type);
+  return new Address(script, network);
 };
 
 /**
@@ -371,8 +404,10 @@ Address.fromScript = function(script, network) {
  * @returns {Address} A new valid and frozen instance of an Address
  */
 Address.fromBuffer = function(buffer, network, type) {
-  var info = Address._transformBuffer(buffer, network, type);
-  return new Address(info.hashBuffer, info.network, info.type);
+  if (buffer instanceof Uint8Array && (buffer.length === 32 || buffer.length === 33)) {
+    return new Address(PQAddress.fromPayload(buffer, network, type));
+  }
+  return new Address(Address._transformBuffer(buffer, network, type));
 };
 
 /**
@@ -385,7 +420,7 @@ Address.fromBuffer = function(buffer, network, type) {
  */
 Address.fromString = function(str, network, type) {
   var info = Address._transformString(str, network, type);
-  return new Address(info.hashBuffer, info.network, info.type);
+  return new Address(info);
 };
 
 /**
@@ -400,6 +435,7 @@ Address.fromObject = function fromObject(obj) {
     'Unexpected hash property, "' + obj.hash + '", expected to be hex.'
   );
   var hashBuffer = Buffer.from(obj.hash, 'hex');
+  if (PQAddress.isType(obj.type)) return new Address(obj, obj.network, obj.type);
   return new Address(hashBuffer, obj.network, obj.type);
 };
 
@@ -467,6 +503,7 @@ Address.prototype.isPayToScriptHash = function() {
  * @returns {Buffer} Bitcoin address buffer
  */
 Address.prototype.toBuffer = function() {
+  if (PQAddress.isType(this.type)) return PQAddress.toPayload(this.hashBuffer, this.type);
   var version = Buffer.from([this.network[this.type]]);
   return Buffer.concat([version, this.hashBuffer]);
 };
@@ -488,6 +525,7 @@ Address.prototype.toObject = Address.prototype.toJSON = function toObject() {
  * @returns {string} Bitcoin address
  */
 Address.prototype.toString = function() {
+  if (PQAddress.isType(this.type)) return PQAddress.encode(this.hashBuffer, this.type, this.network);
   return Base58Check.encode(this.toBuffer());
 };
 
@@ -499,6 +537,18 @@ Address.prototype.toString = function() {
 Address.prototype.inspect = function() {
   return '<Address: ' + this.toString() + ', type: ' + this.type + ', network: ' + this.network + '>';
 };
+
+Address.fromPQKeyId = function(id, network) {
+  return new Address(PQAddress.validateId(id), network, Address.PayToPQKey);
+};
+
+Address.fromPQPolicyId = function(id, network) {
+  return new Address(PQAddress.toPayload(PQAddress.validateId(id), Address.PayToPQMultisig),
+    network, Address.PayToPQMultisig);
+};
+
+Address.prototype.isPayToPQKey = function() { return this.type === Address.PayToPQKey; };
+Address.prototype.isPayToPQMultisig = function() { return this.type === Address.PayToPQMultisig; };
 
 module.exports = Address;
 

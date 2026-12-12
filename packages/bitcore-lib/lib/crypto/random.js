@@ -12,8 +12,11 @@ Random.getRandomBuffer = function(size) {
 };
 
 Random.getRandomBufferNode = function(size) {
-  var crypto = require('crypto');
-  return crypto.randomBytes(size);
+  var bytes = Buffer.alloc(size);
+  for (var offset = 0; offset < bytes.length; offset += 65536) {
+    globalThis.crypto.getRandomValues(bytes.subarray(offset, offset + 65536));
+  }
+  return bytes;
 };
 
 Random.getRandomBufferBrowser = function(size) {
