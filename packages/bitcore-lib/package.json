@@ -1,6 +1,6 @@
 {
   "name": "bitcore-lib",
-  "version": "8.1.2",
+  "version": "9.0.0",
   "description": "JavaScript library for Verge addresses, keys, and transactions.",
   "author": "BitPay <dev@bitpay.com>",
   "main": "index.js",

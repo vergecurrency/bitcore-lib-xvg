@@ -43,10 +43,10 @@
     "mocha": "^5.2.0"
   },
   "dependencies": {
-    "bitcore-lib": "^8.1.1",
+    "bitcore-lib": "^8.1.1 || 9.0.0",
     "unorm": "^1.4.1"
   },
   "peerDependencies": {
-    "bitcore-lib": "^8.0.0"
+    "bitcore-lib": "^8.0.0 || 9.0.0"
   }
 }

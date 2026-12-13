@@ -22,7 +22,7 @@
     "async": "^2.5.0",
     "bcrypt": "^2.0.1",
     "bcryptjs": "^2.4.3",
-    "bitcore-lib": "^8.1.1",
+    "bitcore-lib": "^8.1.1 || 9.0.0",
     "bitcore-lib-cash": "^8.1.1",
     "bitcore-mnemonic": "^8.1.1",
     "commander": "^2.15.1",
