@@ -1,0 +1,41 @@
+name: Publish Verge SDK to npm
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*'
+      - '[0-9]*'
+
+permissions:
+  contents: read
+
+jobs:
+  sdk-checks:
+    if: github.repository == 'vergecurrency/bitcore-lib-xvg' && !github.event.deleted
+    uses: ./.github/workflows/sdk.yml
+
+  publish:
+    needs: sdk-checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/npm-package
+      - name: Publish to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          args=(--access public --ignore-scripts)
+          if [[ "${GITHUB_REF_NAME%%+*}" == *-* ]]; then
+            args+=(--tag next)
+          fi
+          npm publish "$RUNNER_TEMP"/npm-package/bitcore-lib-xvg-*.tgz "${args[@]}"

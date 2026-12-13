@@ -1,6 +1,6 @@
 {
   "name": "bitcore-lib",
-  "version": "8.1.1",
+  "version": "8.1.2",
   "description": "JavaScript library for Verge addresses, keys, and transactions.",
   "author": "BitPay <dev@bitpay.com>",
   "main": "index.js",
@@ -29,7 +29,8 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/bitpay/bitcore-lib.git"
+    "url": "git+https://github.com/vergecurrency/bitcore-lib-xvg.git",
+    "directory": "packages/bitcore-lib"
   },
   "dependencies": {
     "@noble/hashes": "^2.5.0",
