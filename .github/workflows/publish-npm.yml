@@ -31,8 +31,6 @@ jobs:
           name: npm-package
           path: ${{ runner.temp }}/npm-package
       - name: Publish to npm
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           args=(--access public --ignore-scripts)
           if [[ "${GITHUB_REF_NAME%%+*}" == *-* ]]; then
